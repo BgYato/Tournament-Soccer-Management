@@ -16,6 +16,7 @@ import com.bgyato.tournament_soccer.models.entities.PlayerEntity;
 import com.bgyato.tournament_soccer.models.entities.TeamEntity;
 import com.bgyato.tournament_soccer.models.entities.TournamentEntity;
 import com.bgyato.tournament_soccer.models.enums.TournamentStatus;
+import com.bgyato.tournament_soccer.repositories.IMatchEventRepository;
 import com.bgyato.tournament_soccer.repositories.IPlayerRepository;
 import com.bgyato.tournament_soccer.repositories.ITeamRepository;
 import com.bgyato.tournament_soccer.security.AuthenticatedUser;
@@ -28,6 +29,7 @@ import lombok.RequiredArgsConstructor;
 public class PlayerServiceImpl implements IPlayerService {
 
     private final IPlayerRepository playerRepository;
+    private final IMatchEventRepository eventRepository;
     private final ITeamRepository teamRepository;
     private final ITournamentService tournamentService;
 
@@ -106,6 +108,9 @@ public class PlayerServiceImpl implements IPlayerService {
         findTeam(tournamentId, teamId);
         PlayerEntity player = playerRepository.findByIdAndTeamId(playerId, teamId)
                 .orElseThrow(() -> new EntityNotFoundException("Jugador no encontrado."));
+        if (eventRepository.existsByPlayerId(playerId)) {
+            throw new InvalidRequestException("El jugador tiene goles o tarjetas registrados. Dalo de baja en lugar de borrarlo.");
+        }
         playerRepository.delete(player);
     }
 

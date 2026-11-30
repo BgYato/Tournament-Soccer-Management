@@ -35,6 +35,7 @@ public class ExceptionGenericHandlerAdvice {
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorInfo> handleUnreadableBody(HttpMessageNotReadableException ex) {
+        log.debug("Unreadable request body: {}", ex.getMessage());
         return build(HttpStatus.BAD_REQUEST, "1001", "El cuerpo de la petición no es válido.", ex);
     }
 

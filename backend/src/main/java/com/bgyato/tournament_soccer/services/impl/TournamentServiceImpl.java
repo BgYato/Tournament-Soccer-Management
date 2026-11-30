@@ -19,6 +19,7 @@ import com.bgyato.tournament_soccer.models.entities.TournamentEntity;
 import com.bgyato.tournament_soccer.models.entities.UserEntity;
 import com.bgyato.tournament_soccer.models.enums.Role;
 import com.bgyato.tournament_soccer.models.enums.TournamentStatus;
+import com.bgyato.tournament_soccer.repositories.IMatchRepository;
 import com.bgyato.tournament_soccer.repositories.ITournamentRepository;
 import com.bgyato.tournament_soccer.repositories.IUserRepository;
 import com.bgyato.tournament_soccer.security.AuthenticatedUser;
@@ -34,6 +35,7 @@ public class TournamentServiceImpl implements ITournamentService {
 
     private final ITournamentRepository tournamentRepository;
     private final IUserRepository userRepository;
+    private final IMatchRepository matchRepository;
 
     @Override
     @Transactional(readOnly = true)
@@ -109,6 +111,10 @@ public class TournamentServiceImpl implements ITournamentService {
             t.setFormat(dto.getFormat());
         }
         if (dto.getStatus() != null) {
+            boolean preStart = dto.getStatus() == TournamentStatus.DRAFT || dto.getStatus() == TournamentStatus.REGISTRATION;
+            if (preStart && dto.getStatus() != t.getStatus() && matchRepository.existsByTournamentId(t.getId())) {
+                throw new InvalidRequestException("El torneo ya tiene fixture. Elimínalo antes de volver a inscripciones.");
+            }
             t.setStatus(dto.getStatus());
         }
         if (dto.getVenue() != null) {

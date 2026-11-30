@@ -22,6 +22,7 @@ import com.bgyato.tournament_soccer.models.entities.PlayerEntity;
 import com.bgyato.tournament_soccer.models.entities.TeamEntity;
 import com.bgyato.tournament_soccer.models.entities.TournamentEntity;
 import com.bgyato.tournament_soccer.models.enums.TournamentStatus;
+import com.bgyato.tournament_soccer.repositories.IMatchRepository;
 import com.bgyato.tournament_soccer.repositories.IPlayerRepository;
 import com.bgyato.tournament_soccer.repositories.ITeamRepository;
 import com.bgyato.tournament_soccer.security.AuthenticatedUser;
@@ -39,6 +40,7 @@ public class TeamServiceImpl implements ITeamService {
 
     private final ITeamRepository teamRepository;
     private final IPlayerRepository playerRepository;
+    private final IMatchRepository matchRepository;
     private final ITournamentService tournamentService;
 
     @Override
@@ -114,6 +116,9 @@ public class TeamServiceImpl implements ITeamService {
         TournamentEntity tournament = tournamentService.findManageableTournament(tournamentId, user);
         if (!ROSTER_OPEN.contains(tournament.getStatus())) {
             throw new InvalidRequestException("No se pueden retirar equipos de un torneo que ya inició.");
+        }
+        if (matchRepository.existsByTeamId(teamId)) {
+            throw new InvalidRequestException("El equipo ya está en el fixture. Elimina el fixture antes de retirarlo.");
         }
         teamRepository.delete(findTeam(tournamentId, teamId));
     }

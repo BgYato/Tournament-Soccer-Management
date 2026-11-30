@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -254,6 +255,115 @@ class ApiIntegrationTest {
                 .andExpect(jsonPath("$.code").value("1001"))
                 .andExpect(jsonPath("$.fields.email").exists())
                 .andExpect(jsonPath("$.fields.password").exists());
+    }
+
+    @Test
+    void leagueFixtureResultsStandingsAndScorers() throws Exception {
+        String root = login(ROOT_EMAIL, ROOT_PASSWORD);
+        String email = uniqueEmail();
+        createOrganizer(root, email);
+        String org = login(email, "secret123");
+
+        String tournament = mvc.perform(json(post("/api/tournaments").header("Authorization", bearer(org)),
+                        "{\"name\":\"Liga Fixture " + UUID.randomUUID() + "\",\"modality\":\"BANQUITAS\",\"format\":\"LEAGUE\",\"venue\":\"Parque\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        Integer tid = JsonPath.read(tournament, "$.id");
+        String slug = JsonPath.read(tournament, "$.slug");
+        String base = "/api/tournaments/" + tid;
+
+        // Fixture needs at least 2 teams.
+        mvc.perform(json(post(base + "/fixture").header("Authorization", bearer(org)), "{}"))
+                .andExpect(status().isBadRequest());
+
+        Integer[] teamIds = new Integer[5];
+        Integer[] playerIds = new Integer[5];
+        for (int i = 0; i < 5; i++) {
+            String team = mvc.perform(json(post(base + "/teams").header("Authorization", bearer(org)),
+                            "{\"name\":\"Equipo " + (char) ('A' + i) + "\"}"))
+                    .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+            teamIds[i] = JsonPath.read(team, "$.id");
+            String player = mvc.perform(json(post(base + "/teams/" + teamIds[i] + "/players").header("Authorization", bearer(org)),
+                            "{\"firstName\":\"Jugador\",\"lastName\":\"" + (char) ('A' + i) + "\",\"documentNumber\":\"DOC" + i + UUID.randomUUID().toString().substring(0, 6) + "\",\"shirtNumber\":9}"))
+                    .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+            playerIds[i] = JsonPath.read(player, "$.id");
+        }
+
+        // 5 teams -> 5 rounds of 2 matches, one team resting each round.
+        String fixture = mvc.perform(json(post(base + "/fixture").header("Authorization", bearer(org)),
+                        "{\"firstRoundDate\":\"2027-02-06\",\"defaultTime\":\"19:00\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.length()").value(5))
+                .andExpect(jsonPath("$[0].matches.length()").value(2))
+                .andExpect(jsonPath("$[0].restingTeams.length()").value(1))
+                .andExpect(jsonPath("$[0].matches[0].scheduledAt").value("2027-02-06T19:00:00"))
+                .andExpect(jsonPath("$[1].matches[0].scheduledAt").value("2027-02-13T19:00:00"))
+                .andExpect(jsonPath("$[0].matches[0].venue").value("Parque"))
+                .andReturn().getResponse().getContentAsString();
+        mvc.perform(get(base).header("Authorization", bearer(org))).andExpect(jsonPath("$.status").value("IN_PROGRESS"));
+        mvc.perform(json(post(base + "/fixture").header("Authorization", bearer(org)), "{}")).andExpect(status().isBadRequest());
+        mvc.perform(json(patch(base).header("Authorization", bearer(org)), "{\"status\":\"REGISTRATION\"}"))
+                .andExpect(status().isBadRequest());
+
+        Integer matchId = JsonPath.read(fixture, "$[0].matches[0].id");
+        Integer homeId = JsonPath.read(fixture, "$[0].matches[0].homeTeam.id");
+        Integer awayId = JsonPath.read(fixture, "$[0].matches[0].awayTeam.id");
+        Integer homePlayer = playerIds[java.util.Arrays.asList(teamIds).indexOf(homeId)];
+        Integer awayPlayer = playerIds[java.util.Arrays.asList(teamIds).indexOf(awayId)];
+        Integer outsider = java.util.Arrays.stream(playerIds).filter(p -> !p.equals(homePlayer) && !p.equals(awayPlayer)).findFirst().orElseThrow();
+        String result = base + "/matches/" + matchId + "/result";
+
+        // More attributed goals than the score.
+        mvc.perform(json(put(result).header("Authorization", bearer(org)),
+                        "{\"homeScore\":0,\"awayScore\":0,\"events\":[{\"playerId\":" + homePlayer + ",\"type\":\"GOAL\"}]}"))
+                .andExpect(status().isBadRequest());
+        // Player from a team that is not playing.
+        mvc.perform(json(put(result).header("Authorization", bearer(org)),
+                        "{\"homeScore\":1,\"awayScore\":0,\"events\":[{\"playerId\":" + outsider + ",\"type\":\"GOAL\"}]}"))
+                .andExpect(status().isBadRequest());
+
+        // 3-1: two home goals + an away own goal = 3; one away goal = 1.
+        mvc.perform(json(put(result).header("Authorization", bearer(org)),
+                        "{\"homeScore\":3,\"awayScore\":1,\"events\":["
+                                + "{\"playerId\":" + homePlayer + ",\"type\":\"GOAL\",\"minute\":10},"
+                                + "{\"playerId\":" + homePlayer + ",\"type\":\"GOAL\",\"minute\":55},"
+                                + "{\"playerId\":" + awayPlayer + ",\"type\":\"OWN_GOAL\",\"minute\":30},"
+                                + "{\"playerId\":" + awayPlayer + ",\"type\":\"GOAL\",\"minute\":80},"
+                                + "{\"playerId\":" + awayPlayer + ",\"type\":\"YELLOW_CARD\"}]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PLAYED"))
+                .andExpect(jsonPath("$.events.length()").value(5))
+                .andExpect(jsonPath("$.events[0].minute").value(10));
+
+        // Public views.
+        mvc.perform(get("/api/public/tournaments/" + slug + "/standings"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(5))
+                .andExpect(jsonPath("$[0].team.id").value(homeId))
+                .andExpect(jsonPath("$[0].points").value(3))
+                .andExpect(jsonPath("$[0].goalDifference").value(2))
+                .andExpect(jsonPath("$[0].form[0]").value("W"))
+                .andExpect(jsonPath("$[4].team.id").value(awayId));
+        mvc.perform(get("/api/public/tournaments/" + slug + "/scorers"))
+                .andExpect(jsonPath("$[0].playerId").value(homePlayer))
+                .andExpect(jsonPath("$[0].goals").value(2))
+                .andExpect(jsonPath("$[1].goals").value(1))
+                .andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(get("/api/public/tournaments/" + slug + "/matches/" + matchId))
+                .andExpect(jsonPath("$.homeScore").value(3))
+                .andExpect(jsonPath("$.events[1].type").value("OWN_GOAL"));
+
+        // Protected data: players with events cannot be deleted, fixture with played matches cannot be removed.
+        mvc.perform(delete(base + "/teams/" + homeId + "/players/" + homePlayer).header("Authorization", bearer(org)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(delete(base + "/fixture").header("Authorization", bearer(org))).andExpect(status().isBadRequest());
+
+        // Clearing the result unlocks it; deleting the fixture reopens registration.
+        mvc.perform(delete(result).header("Authorization", bearer(org)))
+                .andExpect(jsonPath("$.status").value("SCHEDULED"));
+        mvc.perform(get("/api/public/tournaments/" + slug + "/scorers")).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(delete(base + "/fixture").header("Authorization", bearer(org))).andExpect(status().isNoContent());
+        mvc.perform(get(base).header("Authorization", bearer(org))).andExpect(jsonPath("$.status").value("REGISTRATION"));
+        mvc.perform(get(base + "/matches").header("Authorization", bearer(org))).andExpect(jsonPath("$.length()").value(0));
     }
 
     // ---- helpers -------------------------------------------------------------
