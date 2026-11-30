@@ -8,6 +8,9 @@ public final class SecurityConstants {
     public static final String CLAIM_NAME = "name";
     public static final String ROLE_PREFIX = "ROLE_";
 
+    public static final String REFRESH_COOKIE = "refresh_token";
+    public static final String REFRESH_COOKIE_PATH = "/api/auth";
+
     public static final String[] PUBLIC_ENDPOINTS = {
             "/api/auth/login",
             "/api/auth/refresh",

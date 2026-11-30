@@ -30,6 +30,9 @@ app:
     issuer: tournament-soccer
     access-ttl: ${JWT_ACCESS_TTL:15m}
     refresh-ttl: ${JWT_REFRESH_TTL:7d}
+  auth:
+    # Send the refresh-token cookie only over HTTPS. Set to true in production.
+    cookie-secure: ${AUTH_COOKIE_SECURE:false}
   cors:
     allowed-origins: ${CORS_ORIGINS:http://localhost:5173}
   super-admin:

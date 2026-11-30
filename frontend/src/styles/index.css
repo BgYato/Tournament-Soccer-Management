@@ -1,0 +1,94 @@
+@import "tailwindcss";
+
+/*
+ * Design system — "Planilla de árbitro"
+ * Three colors only: paper (background), ink (text, lines) and accent (what is live / the main action).
+ * Every tint is ink or accent at an opacity, never a new hue.
+ */
+@theme {
+  --color-paper: #f1eee4;
+  --color-ink: #121212;
+  --color-accent: #ff4f1a;
+
+  --font-display: "Big Shoulders Display", "Arial Narrow", sans-serif;
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  /* Marked type scale: huge display sizes against a small, calm body. */
+  --text-mega: clamp(3.25rem, 13vw, 11.5rem);
+  --text-mega--line-height: 0.82;
+  --text-giant: clamp(3rem, 8vw, 6.5rem);
+  --text-giant--line-height: 0.86;
+  --text-headline: clamp(2.1rem, 4.4vw, 3.4rem);
+  --text-headline--line-height: 0.92;
+  --text-label: 0.6875rem;
+  --text-label--line-height: 1.2;
+
+  --ease-snap: cubic-bezier(0.2, 0.9, 0.1, 1);
+
+  --animate-rise: rise 0.5s var(--ease-snap) both;
+  --animate-stamp: stamp 0.45s var(--ease-snap) both;
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes stamp {
+    from { opacity: 0; transform: rotate(-6deg) scale(1.35); }
+    to { opacity: 1; transform: rotate(-3deg) scale(1); }
+  }
+}
+
+@layer base {
+  html {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    @apply font-sans text-[15px] leading-relaxed;
+    min-height: 100dvh;
+  }
+  ::selection {
+    background: var(--color-accent);
+    color: var(--color-ink);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  input, select, textarea, button { font: inherit; color: inherit; }
+}
+
+@layer components {
+  /* Small uppercase mono label, like the printed captions of a match sheet. */
+  .label {
+    @apply font-mono text-label uppercase tracking-[0.16em] text-ink/60;
+  }
+  /* Ledger rules: the faint horizontal lines of a paper form. */
+  .ledger {
+    background-image: repeating-linear-gradient(
+      to bottom,
+      transparent 0,
+      transparent 2.45rem,
+      color-mix(in srgb, var(--color-ink) 9%, transparent) 2.45rem,
+      color-mix(in srgb, var(--color-ink) 9%, transparent) calc(2.45rem + 1px)
+    );
+  }
+  /* Underline that grows from the left on hover. */
+  .link-sweep {
+    background: linear-gradient(currentColor, currentColor) left bottom / 0 1px no-repeat;
+    transition: background-size 0.35s var(--ease-snap);
+  }
+  .link-sweep:hover, .link-sweep:focus-visible {
+    background-size: 100% 1px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

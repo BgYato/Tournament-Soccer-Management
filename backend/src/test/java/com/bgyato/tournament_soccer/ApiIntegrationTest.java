@@ -1,19 +1,24 @@
 package com.bgyato.tournament_soccer;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.UUID;
+
+import jakarta.servlet.http.Cookie;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -23,7 +28,7 @@ import com.jayway.jsonpath.JsonPath;
 /** End-to-end checks of authentication, roles and tournament ownership (H2 in MySQL mode). */
 @SpringBootTest
 @AutoConfigureMockMvc
-class AuthAndRolesIntegrationTest {
+class ApiIntegrationTest {
 
     private static final String ROOT_EMAIL = "root@test.local";
     private static final String ROOT_PASSWORD = "root12345";
@@ -129,21 +134,101 @@ class AuthAndRolesIntegrationTest {
     }
 
     @Test
-    void refreshTokenRotatesAndReuseRevokesEverySession() throws Exception {
-        String body = mvc.perform(json(post("/api/auth/login"),
+    void refreshTokenLivesInHttpOnlyCookieRotatesAndReuseRevokesEverySession() throws Exception {
+        MockHttpServletResponse loginResponse = mvc.perform(json(post("/api/auth/login"),
                         "{\"email\":\"" + ROOT_EMAIL + "\",\"password\":\"" + ROOT_PASSWORD + "\"}"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        String refresh1 = JsonPath.read(body, "$.refreshToken");
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.refreshToken").doesNotExist())
+                .andReturn().getResponse();
+        Cookie refresh1 = loginResponse.getCookie("refresh_token");
+        assertThat(refresh1).isNotNull();
+        assertThat(refresh1.isHttpOnly()).isTrue();
+        assertThat(refresh1.getPath()).isEqualTo("/api/auth");
 
-        String rotated = mvc.perform(json(post("/api/auth/refresh"), "{\"refreshToken\":\"" + refresh1 + "\"}"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        String refresh2 = JsonPath.read(rotated, "$.refreshToken");
+        Cookie refresh2 = mvc.perform(post("/api/auth/refresh").cookie(refresh1))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").exists())
+                .andReturn().getResponse().getCookie("refresh_token");
+        assertThat(refresh2.getValue()).isNotEqualTo(refresh1.getValue());
 
-        // Reusing the old token fails and also kills the new one.
-        mvc.perform(json(post("/api/auth/refresh"), "{\"refreshToken\":\"" + refresh1 + "\"}"))
-                .andExpect(status().isUnauthorized());
-        mvc.perform(json(post("/api/auth/refresh"), "{\"refreshToken\":\"" + refresh2 + "\"}"))
-                .andExpect(status().isUnauthorized());
+        // Reusing the old token fails, clears the cookie and also kills the new one.
+        mvc.perform(post("/api/auth/refresh").cookie(refresh1))
+                .andExpect(status().isUnauthorized())
+                .andExpect(cookie().maxAge("refresh_token", 0));
+        mvc.perform(post("/api/auth/refresh").cookie(refresh2)).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/auth/refresh")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void teamsAndPlayersFollowOwnershipAndPrivacyRules() throws Exception {
+        String root = login(ROOT_EMAIL, ROOT_PASSWORD);
+        String emailA = uniqueEmail();
+        String emailB = uniqueEmail();
+        createOrganizer(root, emailA);
+        createOrganizer(root, emailB);
+        String orgA = login(emailA, "secret123");
+        String orgB = login(emailB, "secret123");
+
+        String tournament = mvc.perform(json(post("/api/tournaments").header("Authorization", bearer(orgA)),
+                        "{\"name\":\"Liga Micro " + UUID.randomUUID() + "\",\"modality\":\"MICROFUTBOL\",\"format\":\"LEAGUE\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        Integer tid = JsonPath.read(tournament, "$.id");
+        String slug = JsonPath.read(tournament, "$.slug");
+        String teams = "/api/tournaments/" + tid + "/teams";
+
+        String team = mvc.perform(json(post(teams).header("Authorization", bearer(orgA)),
+                        "{\"name\":\"Rayo del Sur\",\"color\":\"#FF4F1A\",\"delegatePhone\":\"3001234567\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.shortName").value("RDS"))
+                .andReturn().getResponse().getContentAsString();
+        Integer teamId = JsonPath.read(team, "$.id");
+        String otherTeam = mvc.perform(json(post(teams).header("Authorization", bearer(orgA)), "{\"name\":\"Atlético\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        Integer otherTeamId = JsonPath.read(otherTeam, "$.id");
+
+        mvc.perform(json(post(teams).header("Authorization", bearer(orgA)), "{\"name\":\"rayo del sur\"}"))
+                .andExpect(status().isConflict());
+        mvc.perform(json(post(teams).header("Authorization", bearer(orgB)), "{\"name\":\"Intruso\"}"))
+                .andExpect(status().isNotFound());
+
+        String players = teams + "/" + teamId + "/players";
+        mvc.perform(json(post(players).header("Authorization", bearer(orgA)),
+                        "{\"firstName\":\"Juan\",\"lastName\":\"Pérez\",\"documentNumber\":\"1020304050\",\"shirtNumber\":10,\"position\":\"FORWARD\"}"))
+                .andExpect(status().isCreated());
+        // Same shirt number in the same team.
+        mvc.perform(json(post(players).header("Authorization", bearer(orgA)),
+                        "{\"firstName\":\"Otro\",\"lastName\":\"Diez\",\"documentNumber\":\"99887766\",\"shirtNumber\":10}"))
+                .andExpect(status().isConflict());
+        // Same person in another team of the same tournament.
+        mvc.perform(json(post(teams + "/" + otherTeamId + "/players").header("Authorization", bearer(orgA)),
+                        "{\"firstName\":\"Juan\",\"lastName\":\"Pérez\",\"documentNumber\":\"1020304050\",\"shirtNumber\":7}"))
+                .andExpect(status().isConflict());
+        mvc.perform(get(players).header("Authorization", bearer(orgB))).andExpect(status().isNotFound());
+
+        mvc.perform(get(teams + "/" + teamId).header("Authorization", bearer(orgA)))
+                .andExpect(jsonPath("$.playerCount").value(1))
+                .andExpect(jsonPath("$.delegatePhone").value("3001234567"))
+                .andExpect(jsonPath("$.players[0].documentNumber").value("1020304050"));
+
+        // Public view: only once published, and without private data.
+        mvc.perform(get("/api/public/tournaments/" + slug + "/teams")).andExpect(status().isNotFound());
+        mvc.perform(json(patch("/api/tournaments/" + tid).header("Authorization", bearer(orgA)),
+                "{\"status\":\"REGISTRATION\"}")).andExpect(status().isOk());
+        mvc.perform(get("/api/public/tournaments/" + slug + "/teams"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].delegatePhone").doesNotExist());
+        mvc.perform(get("/api/public/tournaments/" + slug + "/teams/" + teamId))
+                .andExpect(jsonPath("$.players[0].lastName").value("Pérez"))
+                .andExpect(jsonPath("$.players[0].documentNumber").doesNotExist());
+
+        // Once started, teams can no longer be added or removed.
+        mvc.perform(json(patch("/api/tournaments/" + tid).header("Authorization", bearer(orgA)),
+                "{\"status\":\"IN_PROGRESS\"}")).andExpect(status().isOk());
+        mvc.perform(json(post(teams).header("Authorization", bearer(orgA)), "{\"name\":\"Tardío\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(delete(teams + "/" + otherTeamId).header("Authorization", bearer(orgA)))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

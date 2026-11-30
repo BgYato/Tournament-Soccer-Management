@@ -29,6 +29,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-tournament}
       JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me-0123456789abcdef}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
       SUPERADMIN_NAME: ${SUPERADMIN_NAME:-Super Admin}
       SUPERADMIN_EMAIL: ${SUPERADMIN_EMAIL:-admin@tournament.local}
       SUPERADMIN_PASSWORD: ${SUPERADMIN_PASSWORD:-admin12345}

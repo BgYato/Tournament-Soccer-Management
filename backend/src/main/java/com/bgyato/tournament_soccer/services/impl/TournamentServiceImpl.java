@@ -45,8 +45,12 @@ public class TournamentServiceImpl implements ITournamentService {
     @Override
     @Transactional(readOnly = true)
     public TournamentResponseDTO getPublicTournamentBySlug(String slug) {
+        return TournamentResponseDTO.from(findPublicTournament(slug));
+    }
+
+    @Override
+    public TournamentEntity findPublicTournament(String slug) {
         return tournamentRepository.findBySlugAndStatusIn(slug, PUBLIC_STATUSES)
-                .map(TournamentResponseDTO::from)
                 .orElseThrow(() -> new EntityNotFoundException("Torneo no encontrado."));
     }
 
@@ -124,6 +128,11 @@ public class TournamentServiceImpl implements ITournamentService {
             throw new ForbiddenOperationException("Solo puedes eliminar torneos en borrador.");
         }
         tournamentRepository.delete(t);
+    }
+
+    @Override
+    public TournamentEntity findManageableTournament(Long id, AuthenticatedUser user) {
+        return findManageable(id, user);
     }
 
     /** Ownership rule: an ORGANIZER can only manage their own tournaments; SUPERADMIN can manage any. */
