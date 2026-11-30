@@ -1,16 +1,39 @@
 spring:
   application:
-    name: torneos
+    name: tournament-soccer
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/torneos}
-    username: ${DB_USER:torneos}
-    password: ${DB_PASSWORD:torneos}
+    url: ${DB_URL:jdbc:mysql://localhost:3314/tournament_soccer?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    username: ${DB_USER:tournament}
+    password: ${DB_PASSWORD:tournament}
   jpa:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+    properties:
+      hibernate.jdbc.time_zone: UTC
   flyway:
     enabled: true
 
 server:
-  port: 8080
+  port: ${SERVER_PORT:8090}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+app:
+  jwt:
+    # HMAC key, at least 32 characters. ALWAYS set through an env variable in production.
+    secret: ${JWT_SECRET:dev-only-secret-change-me-0123456789abcdef}
+    issuer: tournament-soccer
+    access-ttl: ${JWT_ACCESS_TTL:15m}
+    refresh-ttl: ${JWT_REFRESH_TTL:7d}
+  cors:
+    allowed-origins: ${CORS_ORIGINS:http://localhost:5173}
+  super-admin:
+    # Created on startup only if no SUPERADMIN exists and email/password are set.
+    name: ${SUPERADMIN_NAME:Super Admin}
+    email: ${SUPERADMIN_EMAIL:}
+    password: ${SUPERADMIN_PASSWORD:}

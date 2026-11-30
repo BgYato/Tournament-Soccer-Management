@@ -1,15 +1,58 @@
 # Tournament Soccer Management
 
-Gestión de torneos de barrio (banquitas, microfútbol, fútbol 5/7): equipos, jugadores, fixture, resultados, tabla de posiciones y goleadores.
+Gestión de torneos de barrio (banquitas, microfútbol, fútbol 5/7/11): equipos, jugadores, fixture, resultados, tabla de posiciones y goleadores.
 
 ## Stack
-- **backend/** — Spring Boot (Java 21), Spring Data JPA, Flyway, PostgreSQL
-- **frontend/** — Vite + React + TypeScript
-- **docker-compose.yml** — PostgreSQL local
+- **backend/**: Spring Boot 4 (Java 21), Spring Security con JWT (HS256) y refresh tokens, Spring Data JPA, Flyway, MySQL 8.4
+- **frontend/**: Vite + React + TypeScript
+- **docker-compose.yml**: MySQL + backend
 
-## Desarrollo
+## Arranque rápido (Docker)
 ```bash
-docker compose up -d db          # base de datos
-cd backend && ./mvnw spring-boot:run
-cd frontend && npm install && npm run dev
+cp .env.example .env        # opcional: ajusta credenciales y JWT_SECRET
+docker compose up -d --build
+curl http://localhost:8090/actuator/health
+```
+Al arrancar se crea el primer **SUPERADMIN** con `SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD`
+(por defecto `admin@tournament.local` / `admin12345`, solo para desarrollo).
+
+## Desarrollo local del backend (sin Docker para la app)
+```bash
+docker compose up -d db
+cd backend
+SUPERADMIN_EMAIL=admin@tournament.local SUPERADMIN_PASSWORD=admin12345 ./mvnw spring-boot:run
+./mvnw test                 # tests de integración con H2 en modo MySQL
+```
+
+## Roles
+| Rol | Permisos |
+|---|---|
+| `SUPERADMIN` | Gestiona usuarios (crea/desactiva organizadores) y todos los torneos |
+| `ORGANIZER` | Crea torneos y gestiona solo los suyos |
+| Público | Consulta torneos publicados (`/api/public/**`), sin login |
+
+## API
+| Método | Ruta | Acceso |
+|---|---|---|
+| POST | `/api/auth/login` | Público. Devuelve `accessToken` (15 min) + `refreshToken` (7 días) |
+| POST | `/api/auth/refresh` | Público. Rota el refresh token |
+| POST | `/api/auth/logout` | Público. Revoca el refresh token |
+| GET | `/api/auth/me` | Autenticado |
+| GET/POST/PATCH/PUT | `/api/admin/users`, `/api/admin/users/organizers`, `/api/admin/users/{id}`, `/api/admin/users/{id}/password` | SUPERADMIN |
+| GET/POST/PATCH/DELETE | `/api/tournaments`, `/api/tournaments/{id}` | SUPERADMIN / ORGANIZER (dueño) |
+| GET | `/api/public/tournaments`, `/api/public/tournaments/{slug}` | Público (excluye borradores) |
+
+Los errores siguen el formato `ErrorInfo`: `{ code, timestamp, description, exception, fields? }`.
+
+## Estructura del backend
+```
+com.bgyato.tournament_soccer
+├── commons/constants/security   constantes (claims, rutas públicas)
+├── config                       Security, JWT, propiedades, seed del superadmin
+├── controllers                  REST controllers
+├── exceptions                   ErrorInfo, advice, excepciones de negocio
+├── models/{dto,entities,enums}
+├── repositories                 I*Repository (Spring Data)
+├── security                     usuario autenticado, respuestas 401/403
+└── services/{interfaces,impl}   I*Service + *ServiceImpl
 ```

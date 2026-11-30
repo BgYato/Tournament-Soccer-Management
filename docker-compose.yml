@@ -1,15 +1,39 @@
 services:
   db:
-    image: postgres:17-alpine
-    container_name: torneos-db
+    image: mysql:8.4
+    container_name: tournament-mysql
     environment:
-      POSTGRES_DB: torneos
-      POSTGRES_USER: torneos
-      POSTGRES_PASSWORD: torneos
+      MYSQL_DATABASE: tournament_soccer
+      MYSQL_USER: ${DB_USER:-tournament}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-tournament}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${DB_PORT:-3314}:3306"
     volumes:
-      - torneos-data:/var/lib/postgresql/data
+      - tournament-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${DB_ROOT_PASSWORD:-root}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    build: ./backend
+    container_name: tournament-backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:mysql://db:3306/tournament_soccer?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      DB_USER: ${DB_USER:-tournament}
+      DB_PASSWORD: ${DB_PASSWORD:-tournament}
+      JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me-0123456789abcdef}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      SUPERADMIN_NAME: ${SUPERADMIN_NAME:-Super Admin}
+      SUPERADMIN_EMAIL: ${SUPERADMIN_EMAIL:-admin@tournament.local}
+      SUPERADMIN_PASSWORD: ${SUPERADMIN_PASSWORD:-admin12345}
+    ports:
+      - "127.0.0.1:${API_PORT:-8090}:8090"
 
 volumes:
-  torneos-data:
+  tournament-mysql-data:
