@@ -1,0 +1,15 @@
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: torneos-db
+    environment:
+      POSTGRES_DB: torneos
+      POSTGRES_USER: torneos
+      POSTGRES_PASSWORD: torneos
+    ports:
+      - "5432:5432"
+    volumes:
+      - torneos-data:/var/lib/postgresql/data
+
+volumes:
+  torneos-data:

@@ -1,0 +1,16 @@
+spring:
+  application:
+    name: torneos
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/torneos}
+    username: ${DB_USER:torneos}
+    password: ${DB_PASSWORD:torneos}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+
+server:
+  port: 8080
